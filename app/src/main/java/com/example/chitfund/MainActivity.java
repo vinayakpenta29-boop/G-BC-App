@@ -637,18 +637,41 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void calculateGlobalMonthlyDuesEngine() {
+        public int getAdvancePlanCount(String targetChitId, int year, int month) {
+        if (targetChitId == null) return 0;
+        android.content.SharedPreferences prefs = getSharedPreferences("ChitPrefs", Context.MODE_PRIVATE);
+        return prefs.getInt("adv_plan_" + targetChitId.trim() + "_" + year + "_" + month, 0);
+    }
+
+    public void setAdvancePlanCount(String targetChitId, int year, int month, int count) {
+        if (targetChitId == null) return;
+        android.content.SharedPreferences prefs = getSharedPreferences("ChitPrefs", Context.MODE_PRIVATE);
+        prefs.edit().putInt("adv_plan_" + targetChitId.trim() + "_" + year + "_" + month, Math.max(0, count)).apply();
+        calculateGlobalMonthlyDuesEngine();
+    }
+
+    public void clearAllAdvancePlansForMonth(int year, int month) {
+        android.content.SharedPreferences prefs = getSharedPreferences("ChitPrefs", Context.MODE_PRIVATE);
+        android.content.SharedPreferences.Editor editor = prefs.edit();
+        for (LedgerComponents.CloudChitItem item : globalChitsList) {
+            editor.remove("adv_plan_" + item.id.trim() + "_" + year + "_" + month);
+        }
+        editor.apply();
+        calculateGlobalMonthlyDuesEngine();
+    }
+
+        private void calculateGlobalMonthlyDuesEngine() {
         tlGlobalSummaryTable.removeAllViews();
-        llRemindersContainer.removeAllViews(); 
+        llRemindersContainer.removeAllViews();
         if (globalChitsList.isEmpty()) return;
 
         java.util.Collections.sort(globalChitsList, (c1, c2) -> {
             String f1 = globalChitFrequenciesCache.containsKey(c1.id) ? globalChitFrequenciesCache.get(c1.id) : "";
             String f2 = globalChitFrequenciesCache.containsKey(c2.id) ? globalChitFrequenciesCache.get(c2.id) : "";
-            
+
             int w1 = "Weekly".equals(f1) ? 1 : ("Monthly".equals(f1) ? 2 : ("Half Yearly".equals(f1) ? 3 : 4));
             int w2 = "Weekly".equals(f2) ? 1 : ("Monthly".equals(f2) ? 2 : ("Half Yearly".equals(f2) ? 3 : 4));
-            
+
             return Integer.compare(w1, w2);
         });
 
@@ -659,13 +682,25 @@ public class MainActivity extends AppCompatActivity {
         tlGlobalSummaryTable.setDividerDrawable(rowLine);
 
         TableRow header = new TableRow(this);
-        header.setBackgroundResource(R.drawable.table_header_bg); 
+        header.setBackgroundResource(R.drawable.table_header_bg);
         header.setPadding(4, 12, 4, 12);
-        
-        String[] headers = {"Chit Group Name", "Current Month Inst.", "Current Month Pending", "Previous Pending", "Total Outstanding"};
+
+        String[] headers = {
+            "Chit Group Name",
+            "Current Month Inst.",
+            "Advance Inst.",
+            "Current Month Pending",
+            "Previous Pending",
+            "Advance Due",
+            "Total Payable"
+        };
         for (String col : headers) {
-            TextView tv = new TextView(this); tv.setText(col); tv.setPadding(20, 12, 20, 12);
-            tv.setTextColor(Color.WHITE); tv.setTextSize(13); tv.setTypeface(null, Typeface.BOLD); 
+            TextView tv = new TextView(this);
+            tv.setText(col);
+            tv.setPadding(20, 12, 20, 12);
+            tv.setTextColor(Color.WHITE);
+            tv.setTextSize(13);
+            tv.setTypeface(null, Typeface.BOLD);
             tv.setGravity(col.equals("Chit Group Name") ? Gravity.START : Gravity.CENTER);
             header.addView(tv);
         }
@@ -673,8 +708,12 @@ public class MainActivity extends AppCompatActivity {
 
         double aggregateCurrentPending = 0.0;
         double aggregatePreviousPending = 0.0;
-        
+        double aggregateAdvancePending = 0.0;
+        int aggregateAdvanceCount = 0;
+
         Calendar todayCal = (Calendar) dashboardDisplayCalendar.clone();
+        final int displayYear = todayCal.get(Calendar.YEAR);
+        final int displayMonth = todayCal.get(Calendar.MONTH);
 
         for (LedgerComponents.CloudChitItem item : globalChitsList) {
             String id = item.id;
@@ -686,8 +725,11 @@ public class MainActivity extends AppCompatActivity {
             ArrayList<String> members = globalChitMembersCache.get(id);
             if (members == null) members = new ArrayList<>();
 
+            int savedAdvCount = getAdvancePlanCount(id, displayYear, displayMonth);
+
             double currentMonthChitPending = 0.0;
             double previousArrearsChitPending = 0.0;
+            double advanceChitPending = 0.0;
             boolean hasMilestoneThisMonth = false;
             int highestPassedOrCurrentStep = 0;
 
@@ -695,19 +737,15 @@ public class MainActivity extends AppCompatActivity {
             int upcomingStepNumber = 0;
             double upcomingExpectedTotal = 0.0;
 
-            double calcTotalPlanAmount = 0.0;
-            double calcTotalPaidAmount = 0.0;
-            int calcPaidInstCount = 0; 
-            ArrayList<Double> dynamicPlanBreakdown = new ArrayList<>();
             ArrayList<Integer> pendingStepsList = new ArrayList<>();
-            
             ArrayList<Integer> weeklyStepsThisMonth = new ArrayList<>();
-            ArrayList<Integer> activeStepsList = new ArrayList<>(); 
+            ArrayList<Integer> selectedAdvanceStepsList = new ArrayList<>();
+            ArrayList<Integer> extraPaidFutureStepsList = new ArrayList<>();
 
             try {
                 Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(startStr);
                 Calendar cal = Calendar.getInstance();
-                
+
                 for (int step = 1; step <= maxInst; step++) {
                     int idx = step - 1;
                     cal.setTime(d);
@@ -723,20 +761,18 @@ public class MainActivity extends AppCompatActivity {
                     boolean isCurrent = false;
 
                     int cY = cal.get(Calendar.YEAR);
-                    int tY = todayCal.get(Calendar.YEAR);
                     int cM = cal.get(Calendar.MONTH);
-                    int tM = todayCal.get(Calendar.MONTH);
 
-                    int nextMonthY = tM == Calendar.DECEMBER ? tY + 1 : tY;
-                    int nextMonthM = tM == Calendar.DECEMBER ? Calendar.JANUARY : tM + 1;
+                    int nextMonthY = displayMonth == Calendar.DECEMBER ? displayYear + 1 : displayYear;
+                    int nextMonthM = displayMonth == Calendar.DECEMBER ? Calendar.JANUARY : displayMonth + 1;
 
-                    if (cY == tY && cM == tM) {
+                    if (cY == displayYear && cM == displayMonth) {
                         isCurrent = true;
                         hasMilestoneThisMonth = true;
                         if ("Weekly".equals(freq)) {
                             weeklyStepsThisMonth.add(step);
                         }
-                    } else if (cY < tY || (cY == tY && cM < tM)) {
+                    } else if (cY < displayYear || (cY == displayYear && cM < displayMonth)) {
                         isPast = true;
                     } else if ("Half Yearly".equals(freq) && cY == nextMonthY && cM == nextMonthM) {
                         isUpcomingHalfYearly = true;
@@ -746,212 +782,396 @@ public class MainActivity extends AppCompatActivity {
                     if (isCurrent || isPast) {
                         highestPassedOrCurrentStep = step;
                     }
-                    
-                    if (isCurrent) {
-                        activeStepsList.add(step);
+
+                    boolean isFuture = (!isCurrent && !isPast);
+                    int futureOffset = isFuture ? (step - highestPassedOrCurrentStep) : 0;
+                    boolean isSelectedAdvance = (isFuture && futureOffset >= 1 && futureOffset <= savedAdvCount);
+                    if (isSelectedAdvance) {
+                        selectedAdvanceStepsList.add(step);
                     }
 
-                    double stepExpectedTotal = 0.0;
                     boolean stepIsPending = false;
+                    boolean futureStepHasPayment = false;
+                    boolean futureStepFullyPaid = !members.isEmpty();
 
                     for (String mName : members) {
                         double stepAmt = getSpecificCachedMemberInstallmentAmount(id, mName, step);
-                        stepExpectedTotal += stepAmt;
-
                         String payKey = id.trim() + "_" + mName.trim() + "_" + step;
-
                         double paidAmt = globalPaymentsCache.containsKey(payKey) ? globalPaymentsCache.get(payKey) : 0.0;
-                        
+
+                        if (isFuture && paidAmt > 0) futureStepHasPayment = true;
+                        if (isFuture && (stepAmt <= 0 || paidAmt < stepAmt)) futureStepFullyPaid = false;
+
                         if (paidAmt < stepAmt) {
                             double pendingForThisStep = stepAmt - paidAmt;
-                            if (isCurrent || isPast) stepIsPending = true;
+                            if (isCurrent || isPast || isSelectedAdvance) stepIsPending = true;
+
                             if (isCurrent) {
                                 currentMonthChitPending += pendingForThisStep;
                             } else if (isPast) {
                                 previousArrearsChitPending += pendingForThisStep;
+                            } else if (isSelectedAdvance) {
+                                advanceChitPending += pendingForThisStep;
                             }
-                            
+
                             if (isUpcomingHalfYearly && step == upcomingStepNumber) {
                                 stepIsPending = true;
                                 upcomingExpectedTotal += pendingForThisStep;
                             }
-                        } 
-                        
-                        calcTotalPaidAmount += paidAmt;
-                        if (paidAmt >= stepAmt && stepAmt > 0) calcPaidInstCount++; 
+                        }
                     }
-                    
+
+                    if (isFuture && !isSelectedAdvance && futureStepHasPayment && futureStepFullyPaid) {
+                        extraPaidFutureStepsList.add(step);
+                    }
+
                     if (isUpcomingHalfYearly && step == upcomingStepNumber && !stepIsPending) {
                         isUpcomingHalfYearly = false;
                         upcomingExpectedTotal = 0.0;
                     }
-                    
-                    dynamicPlanBreakdown.add(stepExpectedTotal);
-                    calcTotalPlanAmount += stepExpectedTotal;
-                    
+
                     if (stepIsPending) {
                         pendingStepsList.add(step);
                     }
                 }
             } catch (Exception ignored) {}
 
-            boolean isPureReminder = (!hasMilestoneThisMonth && previousArrearsChitPending == 0 && isUpcomingHalfYearly);
+            boolean isPureReminder = (!hasMilestoneThisMonth && previousArrearsChitPending == 0 && isUpcomingHalfYearly && savedAdvCount == 0);
 
             if (isPureReminder) {
                 LinearLayout reminderCard = new LinearLayout(this);
                 reminderCard.setOrientation(LinearLayout.HORIZONTAL);
-                reminderCard.setPadding(50, 40, 50, 50); 
+                reminderCard.setPadding(50, 40, 50, 50);
                 reminderCard.setGravity(Gravity.CENTER_VERTICAL);
-                
+
                 android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-                bg.setColor(Color.parseColor("#FEF3C7")); 
-                bg.setCornerRadius(32f); 
+                bg.setColor(Color.parseColor("#FEF3C7"));
+                bg.setCornerRadius(32f);
                 reminderCard.setBackground(bg);
-                
+
                 LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                cardParams.setMargins(50, 10, 50, 15); 
+                cardParams.setMargins(50, 10, 50, 15);
                 reminderCard.setLayoutParams(cardParams);
-                
+
                 TextView icon = new TextView(this);
                 icon.setText("⚠️");
                 icon.setTextSize(16);
                 icon.setPadding(0, 0, 20, 0);
                 icon.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 reminderCard.addView(icon);
-                
+
                 TextView msg = new TextView(this);
                 android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder();
-                
+
                 ssb.append("YOU HAVE A HALF-YEARLY INSTALLMENT OF ");
-                
                 int startIdx = ssb.length();
                 ssb.append("₹").append(String.format(Locale.getDefault(), "%,.0f", upcomingExpectedTotal));
                 ssb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), startIdx, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ssb.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#15803D")), startIdx, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                
+
                 ssb.append(" DUE NEXT MONTH FOR ");
-                
                 startIdx = ssb.length();
                 ssb.append(item.name.toUpperCase(Locale.getDefault()));
                 ssb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), startIdx, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ssb.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#15803D")), startIdx, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                
+
                 ssb.append(". (INSTALLMENT NO. ");
-                
                 startIdx = ssb.length();
                 ssb.append("#").append(String.valueOf(upcomingStepNumber));
                 ssb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), startIdx, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ssb.append(")");
-                
+
                 msg.setText(ssb);
-                msg.setTextColor(Color.parseColor("#B45309")); 
-                
-                msg.setTextSize(12f); 
+                msg.setTextColor(Color.parseColor("#B45309"));
+                msg.setTextSize(12f);
                 msg.setTypeface(Typeface.MONOSPACE);
-                
                 msg.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                
+
                 reminderCard.addView(msg);
-                
                 llRemindersContainer.addView(reminderCard);
-                continue; 
+                continue;
             }
 
-            if (!hasMilestoneThisMonth && previousArrearsChitPending == 0) {
-                continue; 
+            if (!hasMilestoneThisMonth && previousArrearsChitPending == 0 && savedAdvCount == 0) {
+                continue;
             }
 
-            double totalChitOutstanding = currentMonthChitPending + previousArrearsChitPending;
-            
-            if (!isPureReminder) {
-                aggregateCurrentPending += currentMonthChitPending;
-                aggregatePreviousPending += previousArrearsChitPending;
-            }
+            int remainingFutureSteps = Math.max(0, maxInst - highestPassedOrCurrentStep);
+            int effectiveAdvCount = Math.min(savedAdvCount, remainingFutureSteps);
+            double totalChitPayable = currentMonthChitPending + previousArrearsChitPending + advanceChitPending;
+
+            aggregateCurrentPending += currentMonthChitPending;
+            aggregatePreviousPending += previousArrearsChitPending;
+            aggregateAdvancePending += advanceChitPending;
+            aggregateAdvanceCount += effectiveAdvCount;
 
             android.text.SpannableStringBuilder instSpannable = new android.text.SpannableStringBuilder();
 
             if ("Weekly".equals(freq) && !weeklyStepsThisMonth.isEmpty()) {
-                for(int i=0; i < weeklyStepsThisMonth.size(); i++) {
+                for (int i = 0; i < weeklyStepsThisMonth.size(); i++) {
                     int currentStep = weeklyStepsThisMonth.get(i);
-                    String stepStr = "#" + String.valueOf(currentStep);
-                    
+                    String stepStr = "#" + currentStep;
+
                     int startIdx = instSpannable.length();
                     instSpannable.append(stepStr);
                     int endIdx = instSpannable.length();
-                    
+
                     if (!pendingStepsList.contains(currentStep)) {
                         instSpannable.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#15803D")), startIdx, endIdx, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         instSpannable.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), startIdx, endIdx, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
-                    
-                    if(i < weeklyStepsThisMonth.size() - 1) {
+                    if (i < weeklyStepsThisMonth.size() - 1) {
                         instSpannable.append(", ");
                     }
                 }
-            } else if (!isPureReminder) {
+            } else {
                 int displayInstNumber = hasMilestoneThisMonth ? highestPassedOrCurrentStep : Math.min(highestPassedOrCurrentStep + 1, maxInst);
                 instSpannable.append("#").append(String.valueOf(displayInstNumber));
-                
+
                 boolean isStepActiveOrPast = displayInstNumber <= highestPassedOrCurrentStep;
                 if (!pendingStepsList.contains(displayInstNumber) && isStepActiveOrPast) {
                     instSpannable.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#15803D")), 0, instSpannable.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     instSpannable.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, instSpannable.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
-                if (hasMilestoneThisMonth && activeStepsList.isEmpty()) {
-                    activeStepsList.add(displayInstNumber);
+            }
+
+            // Show selected advance steps below current month steps
+            if (!selectedAdvanceStepsList.isEmpty()) {
+                int lblStart = instSpannable.length();
+                instSpannable.append("\n+Adv: ");
+                instSpannable.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#4338CA")), lblStart, instSpannable.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                instSpannable.setSpan(new android.text.style.AbsoluteSizeSpan(11, true), lblStart, instSpannable.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                for (int i = 0; i < selectedAdvanceStepsList.size(); i++) {
+                    int advStep = selectedAdvanceStepsList.get(i);
+                    int sStart = instSpannable.length();
+                    instSpannable.append("#").append(String.valueOf(advStep));
+                    int sEnd = instSpannable.length();
+
+                    int color = pendingStepsList.contains(advStep) ? Color.parseColor("#4338CA") : Color.parseColor("#15803D");
+                    instSpannable.setSpan(new android.text.style.ForegroundColorSpan(color), sStart, sEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    instSpannable.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), sStart, sEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    instSpannable.setSpan(new android.text.style.AbsoluteSizeSpan(11, true), sStart, sEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                    if (i < selectedAdvanceStepsList.size() - 1) {
+                        instSpannable.append(", ");
+                    }
                 }
+            } else if (!extraPaidFutureStepsList.isEmpty()) {
+                // Show already-paid future steps even if stepper is at 0
+                int lblStart = instSpannable.length();
+                instSpannable.append("\nAdv Paid: ");
+                for (int i = 0; i < extraPaidFutureStepsList.size(); i++) {
+                    instSpannable.append("#").append(String.valueOf(extraPaidFutureStepsList.get(i)));
+                    if (i < extraPaidFutureStepsList.size() - 1) instSpannable.append(", ");
+                }
+                instSpannable.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#15803D")), lblStart, instSpannable.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                instSpannable.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), lblStart, instSpannable.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                instSpannable.setSpan(new android.text.style.AbsoluteSizeSpan(11, true), lblStart, instSpannable.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
 
             TableRow row = new TableRow(this);
             row.setPadding(4, 10, 4, 10);
             row.setBackgroundColor(Color.parseColor("#FFF7ED"));
 
-            TextView tvName = new TextView(this); 
-            tvName.setText(item.name); 
-            tvName.setPadding(20, 12, 20, 12); 
+            // Col 1: Chit Group Name
+            TextView tvName = new TextView(this);
+            tvName.setText(item.name);
+            tvName.setPadding(20, 12, 20, 12);
             tvName.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            
             if (previousArrearsChitPending > 0) {
-                tvName.setTextColor(Color.parseColor("#DC2626")); 
+                tvName.setTextColor(Color.parseColor("#DC2626"));
             } else if (currentMonthChitPending > 0) {
-                tvName.setTextColor(Color.parseColor("#0F172A")); 
+                tvName.setTextColor(Color.parseColor("#0F172A"));
+            } else if (advanceChitPending > 0) {
+                tvName.setTextColor(Color.parseColor("#4338CA"));
             } else {
-                tvName.setTextColor(Color.parseColor("#15803D")); 
-            } 
-
-            final String targetName = item.name;
-
+                tvName.setTextColor(Color.parseColor("#15803D"));
+            }
             tvName.setOnClickListener(v -> generateAndShowSummary(id));
-
             row.addView(tvName);
-            
-            TextView tvInst = new TextView(this); 
-            tvInst.setText(instSpannable); 
-            tvInst.setPadding(20, 12, 20, 12); 
-            tvInst.setGravity(Gravity.CENTER); 
-            tvInst.setTextColor(Color.parseColor("#475569")); 
-            tvInst.setTypeface(Typeface.MONOSPACE); 
+
+            // Col 2: Current Month & Advance Installments
+            TextView tvInst = new TextView(this);
+            tvInst.setText(instSpannable);
+            tvInst.setPadding(20, 12, 20, 12);
+            tvInst.setGravity(Gravity.CENTER);
+            tvInst.setTextColor(Color.parseColor("#475569"));
+            tvInst.setTypeface(Typeface.MONOSPACE);
             row.addView(tvInst);
-            
-            TextView tvCur = new TextView(this); tvCur.setText("₹" + String.format(Locale.getDefault(), "%,.1f", currentMonthChitPending)); tvCur.setPadding(20, 12, 20, 12); tvCur.setGravity(Gravity.CENTER); tvCur.setTextColor(Color.parseColor("#1E293B")); row.addView(tvCur);
-            TextView tvPrev = new TextView(this); tvPrev.setText("₹" + String.format(Locale.getDefault(), "%,.1f", previousArrearsChitPending)); tvPrev.setPadding(20, 12, 20, 12); tvPrev.setGravity(Gravity.CENTER); tvPrev.setTextColor(previousArrearsChitPending > 0 ? Color.parseColor("#DC2626") : Color.parseColor("#64748B")); if(previousArrearsChitPending > 0) tvPrev.setTypeface(null, Typeface.BOLD); row.addView(tvPrev);
-            TextView tvTot = new TextView(this); tvTot.setText("₹" + String.format(Locale.getDefault(), "%,.1f", totalChitOutstanding)); tvTot.setPadding(20, 12, 20, 12); tvTot.setGravity(Gravity.CENTER); tvTot.setTextColor(Color.parseColor("#0F172A")); tvTot.setTypeface(null, Typeface.BOLD); row.addView(tvTot); 
+
+            // Col 3: Universal Advance Stepper (Works for Weekly, Monthly, Half Yearly)
+            LinearLayout advStepperLayout = new LinearLayout(this);
+            advStepperLayout.setOrientation(LinearLayout.HORIZONTAL);
+            advStepperLayout.setGravity(Gravity.CENTER);
+            advStepperLayout.setPadding(12, 8, 12, 8);
+
+            if (remainingFutureSteps > 0) {
+                final String targetChitId = id;
+                final int currentAdvCount = effectiveAdvCount;
+                final int maxFutureSteps = remainingFutureSteps;
+
+                TextView btnMinus = new TextView(this);
+                btnMinus.setText(" − ");
+                btnMinus.setTextSize(14);
+                btnMinus.setTypeface(null, Typeface.BOLD);
+                btnMinus.setPadding(16, 6, 16, 6);
+                btnMinus.setTextColor(currentAdvCount > 0 ? Color.parseColor("#0F172A") : Color.parseColor("#CBD5E1"));
+                android.graphics.drawable.GradientDrawable minusBg = new android.graphics.drawable.GradientDrawable();
+                minusBg.setColor(currentAdvCount > 0 ? Color.parseColor("#E2E8F0") : Color.parseColor("#F1F5F9"));
+                minusBg.setCornerRadius(14f);
+                btnMinus.setBackground(minusBg);
+                btnMinus.setOnClickListener(v -> {
+                    if (currentAdvCount > 0) {
+                        setAdvancePlanCount(targetChitId, displayYear, displayMonth, currentAdvCount - 1);
+                    }
+                });
+
+                TextView tvAdvCount = new TextView(this);
+                tvAdvCount.setText(currentAdvCount > 0 ? (" +" + currentAdvCount + " ") : " 0 ");
+                tvAdvCount.setTextSize(13);
+                tvAdvCount.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                tvAdvCount.setPadding(12, 6, 12, 6);
+                tvAdvCount.setTextColor(currentAdvCount > 0 ? Color.parseColor("#4338CA") : Color.parseColor("#64748B"));
+
+                TextView btnPlus = new TextView(this);
+                btnPlus.setText(" + ");
+                btnPlus.setTextSize(14);
+                btnPlus.setTypeface(null, Typeface.BOLD);
+                btnPlus.setPadding(16, 6, 16, 6);
+                btnPlus.setTextColor(currentAdvCount < maxFutureSteps ? Color.WHITE : Color.parseColor("#94A3B8"));
+                android.graphics.drawable.GradientDrawable plusBg = new android.graphics.drawable.GradientDrawable();
+                plusBg.setColor(currentAdvCount < maxFutureSteps ? Color.parseColor("#4338CA") : Color.parseColor("#F1F5F9"));
+                plusBg.setCornerRadius(14f);
+                btnPlus.setBackground(plusBg);
+                btnPlus.setOnClickListener(v -> {
+                    if (currentAdvCount < maxFutureSteps) {
+                        setAdvancePlanCount(targetChitId, displayYear, displayMonth, currentAdvCount + 1);
+                    } else {
+                        Toast.makeText(MainActivity.this, "All remaining installments are already included!", Toast.LENGTH_SHORT).show();
+                    }
+                });
+
+                advStepperLayout.addView(btnMinus);
+                advStepperLayout.addView(tvAdvCount);
+                advStepperLayout.addView(btnPlus);
+            } else {
+                TextView tvFinal = new TextView(this);
+                tvFinal.setText("Final");
+                tvFinal.setTextSize(12);
+                tvFinal.setTextColor(Color.parseColor("#94A3B8"));
+                advStepperLayout.addView(tvFinal);
+            }
+            row.addView(advStepperLayout);
+
+            // Col 4: Current Month Pending
+            TextView tvCur = new TextView(this);
+            tvCur.setText("₹" + String.format(Locale.getDefault(), "%,.1f", currentMonthChitPending));
+            tvCur.setPadding(20, 12, 20, 12);
+            tvCur.setGravity(Gravity.CENTER);
+            tvCur.setTextColor(Color.parseColor("#1E293B"));
+            row.addView(tvCur);
+
+            // Col 5: Previous Pending
+            TextView tvPrev = new TextView(this);
+            tvPrev.setText("₹" + String.format(Locale.getDefault(), "%,.1f", previousArrearsChitPending));
+            tvPrev.setPadding(20, 12, 20, 12);
+            tvPrev.setGravity(Gravity.CENTER);
+            tvPrev.setTextColor(previousArrearsChitPending > 0 ? Color.parseColor("#DC2626") : Color.parseColor("#64748B"));
+            if (previousArrearsChitPending > 0) tvPrev.setTypeface(null, Typeface.BOLD);
+            row.addView(tvPrev);
+
+            // Col 6: Advance Due
+            TextView tvAdvDue = new TextView(this);
+            tvAdvDue.setText("₹" + String.format(Locale.getDefault(), "%,.1f", advanceChitPending));
+            tvAdvDue.setPadding(20, 12, 20, 12);
+            tvAdvDue.setGravity(Gravity.CENTER);
+            tvAdvDue.setTextColor(advanceChitPending > 0 ? Color.parseColor("#4338CA") : Color.parseColor("#64748B"));
+            if (advanceChitPending > 0) tvAdvDue.setTypeface(null, Typeface.BOLD);
+            row.addView(tvAdvDue);
+
+            // Col 7: Total Payable (Current + Previous + Advance)
+            TextView tvTot = new TextView(this);
+            tvTot.setText("₹" + String.format(Locale.getDefault(), "%,.1f", totalChitPayable));
+            tvTot.setPadding(20, 12, 20, 12);
+            tvTot.setGravity(Gravity.CENTER);
+            tvTot.setTextColor(Color.parseColor("#0F172A"));
+            tvTot.setTypeface(null, Typeface.BOLD);
+            row.addView(tvTot);
 
             tlGlobalSummaryTable.addView(row);
         }
 
+        // GRAND TOTALS FOOTER ROW
         TableRow footerRow = new TableRow(this);
-        footerRow.setBackgroundResource(R.drawable.table_footer_bg); 
+        footerRow.setBackgroundResource(R.drawable.table_footer_bg);
         footerRow.setPadding(4, 12, 4, 12);
 
-        TextView tvTotalLbl = new TextView(this); tvTotalLbl.setText("GRAND TOTALS"); tvTotalLbl.setPadding(20, 12, 20, 12); tvTotalLbl.setTextColor(Color.parseColor("#0F172A")); tvTotalLbl.setTypeface(null, Typeface.BOLD); footerRow.addView(tvTotalLbl);
-        TextView tvEmpty = new TextView(this); tvEmpty.setText("-"); tvEmpty.setPadding(20, 12, 20, 12); tvEmpty.setGravity(Gravity.CENTER); tvEmpty.setTextColor(Color.TRANSPARENT); footerRow.addView(tvEmpty);
-        TextView tvSumCur = new TextView(this); tvSumCur.setText("₹" + String.format(Locale.getDefault(), "%,.1f", aggregateCurrentPending)); tvSumCur.setPadding(20, 12, 20, 12); tvSumCur.setGravity(Gravity.CENTER); tvSumCur.setTextColor(Color.parseColor("#15803D")); tvSumCur.setTypeface(null, Typeface.BOLD); footerRow.addView(tvSumCur);
-        TextView tvSumPrev = new TextView(this); tvSumPrev.setText("₹" + String.format(Locale.getDefault(), "%,.1f", aggregatePreviousPending)); tvSumPrev.setPadding(20, 12, 20, 12); tvSumPrev.setGravity(Gravity.CENTER); tvSumPrev.setTextColor(Color.parseColor("#B91C1C")); tvSumPrev.setTypeface(null, Typeface.BOLD); footerRow.addView(tvSumPrev);
-        TextView tvSumGrand = new TextView(this); tvSumGrand.setText("₹" + String.format(Locale.getDefault(), "%,.1f", (aggregateCurrentPending + aggregatePreviousPending))); tvSumGrand.setPadding(20, 12, 20, 12); tvSumGrand.setGravity(Gravity.CENTER); tvSumGrand.setTextColor(Color.parseColor("#0F172A")); tvSumGrand.setTypeface(null, Typeface.BOLD); footerRow.addView(tvSumGrand);
+        TextView tvTotalLbl = new TextView(this);
+        tvTotalLbl.setText("GRAND TOTALS");
+        tvTotalLbl.setPadding(20, 12, 20, 12);
+        tvTotalLbl.setTextColor(Color.parseColor("#0F172A"));
+        tvTotalLbl.setTypeface(null, Typeface.BOLD);
+        footerRow.addView(tvTotalLbl);
+
+        TextView tvEmpty = new TextView(this);
+        tvEmpty.setText("-");
+        tvEmpty.setPadding(20, 12, 20, 12);
+        tvEmpty.setGravity(Gravity.CENTER);
+        tvEmpty.setTextColor(Color.TRANSPARENT);
+        footerRow.addView(tvEmpty);
+
+        TextView tvResetAdv = new TextView(this);
+        tvResetAdv.setPadding(16, 10, 16, 10);
+        tvResetAdv.setGravity(Gravity.CENTER);
+        if (aggregateAdvanceCount > 0) {
+            tvResetAdv.setText("Reset (+" + aggregateAdvanceCount + ")");
+            tvResetAdv.setTextSize(12);
+            tvResetAdv.setTextColor(Color.parseColor("#4338CA"));
+            tvResetAdv.setTypeface(null, Typeface.BOLD);
+            tvResetAdv.setOnClickListener(v -> clearAllAdvancePlansForMonth(displayYear, displayMonth));
+        } else {
+            tvResetAdv.setText("-");
+            tvResetAdv.setTextColor(Color.parseColor("#94A3B8"));
+        }
+        footerRow.addView(tvResetAdv);
+
+        TextView tvSumCur = new TextView(this);
+        tvSumCur.setText("₹" + String.format(Locale.getDefault(), "%,.1f", aggregateCurrentPending));
+        tvSumCur.setPadding(20, 12, 20, 12);
+        tvSumCur.setGravity(Gravity.CENTER);
+        tvSumCur.setTextColor(Color.parseColor("#15803D"));
+        tvSumCur.setTypeface(null, Typeface.BOLD);
+        footerRow.addView(tvSumCur);
+
+        TextView tvSumPrev = new TextView(this);
+        tvSumPrev.setText("₹" + String.format(Locale.getDefault(), "%,.1f", aggregatePreviousPending));
+        tvSumPrev.setPadding(20, 12, 20, 12);
+        tvSumPrev.setGravity(Gravity.CENTER);
+        tvSumPrev.setTextColor(Color.parseColor("#B91C1C"));
+        tvSumPrev.setTypeface(null, Typeface.BOLD);
+        footerRow.addView(tvSumPrev);
+
+        TextView tvSumAdv = new TextView(this);
+        tvSumAdv.setText("₹" + String.format(Locale.getDefault(), "%,.1f", aggregateAdvancePending));
+        tvSumAdv.setPadding(20, 12, 20, 12);
+        tvSumAdv.setGravity(Gravity.CENTER);
+        tvSumAdv.setTextColor(Color.parseColor("#4338CA"));
+        tvSumAdv.setTypeface(null, Typeface.BOLD);
+        footerRow.addView(tvSumAdv);
+
+        double grandPayable = aggregateCurrentPending + aggregatePreviousPending + aggregateAdvancePending;
+        TextView tvSumGrand = new TextView(this);
+        tvSumGrand.setText("₹" + String.format(Locale.getDefault(), "%,.1f", grandPayable));
+        tvSumGrand.setPadding(20, 12, 20, 12);
+        tvSumGrand.setGravity(Gravity.CENTER);
+        tvSumGrand.setTextColor(Color.parseColor("#0F172A"));
+        tvSumGrand.setTypeface(null, Typeface.BOLD);
+        footerRow.addView(tvSumGrand);
 
         tlGlobalSummaryTable.addView(footerRow);
     }
+
 
     public double getSpecificCachedMemberInstallmentAmount(String targetChitId, String memberName, int installmentNum) {
         String compositeKey = targetChitId.trim() + "_" + memberName.trim();
