@@ -35,7 +35,7 @@ public class DialogEngine {
         this.activity = activity;
     }
 
-    public void showConfirmPaymentDialog() {
+        public void showConfirmPaymentDialog() {
         if (activity.chitId == null) {
             Toast.makeText(activity, "Please create a Chit Fund group first!", Toast.LENGTH_SHORT).show();
             return;
@@ -54,15 +54,58 @@ public class DialogEngine {
         wrapperLayout.setOrientation(LinearLayout.VERTICAL);
         wrapperLayout.setPadding(60, 40, 60, 0);
 
-        double totalDue = 0.0;
+        double currentAndPastDue = 0.0;
+        double advanceDue = 0.0;
+        SimpleDateFormat sdfInput = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+        Calendar displayCal = (Calendar) activity.dashboardDisplayCalendar.clone();
+        int dispY = displayCal.get(Calendar.YEAR);
+        int dispM = displayCal.get(Calendar.MONTH);
+
         for (int instNum : activity.selectedInstallmentsList) {
             double expectedAmt = activity.getSpecificCachedMemberInstallmentAmount(activity.chitId, TylerMember, instNum);
-            double paidAmt = activity.globalPaymentsCache.containsKey(activity.chitId + "_" + TylerMember + "_" + instNum) ? activity.globalPaymentsCache.get(activity.chitId + "_" + TylerMember + "_" + instNum) : 0.0;
-            totalDue += (expectedAmt - paidAmt);
+            String payKey = activity.chitId.trim() + "_" + TylerMember.trim() + "_" + instNum;
+            double paidAmt = activity.globalPaymentsCache.containsKey(payKey) ? activity.globalPaymentsCache.get(payKey) : 0.0;
+            double rem = Math.max(0.0, expectedAmt - paidAmt);
+
+            boolean isFuture = false;
+            try {
+                Date startDate = sdfInput.parse(activity.firstInstallmentDateStr);
+                Calendar cal = Calendar.getInstance();
+                cal.setTime(startDate);
+                if ("Monthly".equals(activity.frequencyType)) {
+                    cal.add(Calendar.MONTH, instNum - 1);
+                } else if ("Half Yearly".equals(activity.frequencyType)) {
+                    cal.add(Calendar.MONTH, (instNum - 1) * 6);
+                } else {
+                    cal.add(Calendar.DATE, (instNum - 1) * 7);
+                }
+                int cY = cal.get(Calendar.YEAR);
+                int cM = cal.get(Calendar.MONTH);
+                if (cY > dispY || (cY == dispY && cM > dispM)) {
+                    isFuture = true;
+                }
+            } catch (Exception ignored) {}
+
+            if (isFuture) {
+                advanceDue += rem;
+            } else {
+                currentAndPastDue += rem;
+            }
         }
 
+        double totalDue = currentAndPastDue + advanceDue;
+
         TextView tvMsg = new TextView(activity);
-        tvMsg.setText("Recording payments for " + activity.selectedInstallmentsList.size() + " installment(s). Total Remaining Due: ₹" + String.format(Locale.getDefault(), "%,.1f", totalDue));
+        if (advanceDue > 0) {
+            tvMsg.setText(
+                "Recording " + activity.selectedInstallmentsList.size() + " installment(s):\n" +
+                "• Current / Past Due: ₹" + String.format(Locale.getDefault(), "%,.1f", currentAndPastDue) + "\n" +
+                "• Advance Due: ₹" + String.format(Locale.getDefault(), "%,.1f", advanceDue) + "\n" +
+                "• Total Payable: ₹" + String.format(Locale.getDefault(), "%,.1f", totalDue)
+            );
+        } else {
+            tvMsg.setText("Recording payments for " + activity.selectedInstallmentsList.size() + " installment(s). Total Remaining Due: ₹" + String.format(Locale.getDefault(), "%,.1f", totalDue));
+        }
         tvMsg.setTextColor(Color.parseColor("#475569"));
         tvMsg.setTextSize(14);
         tvMsg.setPadding(0, 0, 0, 40);
@@ -110,7 +153,8 @@ public class DialogEngine {
                 if (amountToDistribute <= 0) break;
 
                 double expectedAmt = activity.getSpecificCachedMemberInstallmentAmount(activity.chitId, TylerMember, instNum);
-                double alreadyPaid = activity.globalPaymentsCache.containsKey(activity.chitId + "_" + TylerMember + "_" + instNum) ? activity.globalPaymentsCache.get(activity.chitId + "_" + TylerMember + "_" + instNum) : 0.0;
+                String payKey = activity.chitId.trim() + "_" + TylerMember.trim() + "_" + instNum;
+                double alreadyPaid = activity.globalPaymentsCache.containsKey(payKey) ? activity.globalPaymentsCache.get(payKey) : 0.0;
                 double remainingForThisStep = expectedAmt - alreadyPaid;
 
                 if (remainingForThisStep > 0) {
@@ -123,7 +167,7 @@ public class DialogEngine {
 
             Toast.makeText(activity, "Payments Saved & Distributed Locally!", Toast.LENGTH_SHORT).show();
             activity.resetInstallmentSelection();
-            activity.loadAllDataFromDatabase(); 
+            activity.loadAllDataFromDatabase();
             activity.refreshTransactionHistory();
         });
         builder.setNegativeButton("Cancel", null);
@@ -138,13 +182,51 @@ public class DialogEngine {
         if (member.isEmpty()) return;
 
         final ArrayList<Integer> openInstallmentNumbers = new ArrayList<>();
+        final ArrayList<Double> openRemainingAmounts = new ArrayList<>();
         ArrayList<CharSequence> filteredOptionsList = new ArrayList<>();
 
         SimpleDateFormat sdfInput = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
         SimpleDateFormat sdfDialogOutput = new SimpleDateFormat("d MMM yy", Locale.getDefault());
-        Calendar todayCal = Calendar.getInstance();
+        Calendar displayCal = (Calendar) activity.dashboardDisplayCalendar.clone();
+        int dispY = displayCal.get(Calendar.YEAR);
+        int dispM = displayCal.get(Calendar.MONTH);
+        int plannedAdvCount = activity.getAdvancePlanCount(activity.chitId, dispY, dispM);
+
+        int highestPassedOrCurrentStep = 0;
 
         for (int i = 1; i <= activity.totalInstallmentsCount; i++) {
+            boolean isPast = false;
+            boolean isCurrent = false;
+            String dateLabel = "";
+
+            try {
+                Date startDate = sdfInput.parse(activity.firstInstallmentDateStr);
+                Calendar cal = Calendar.getInstance();
+                cal.setTime(startDate);
+                if ("Monthly".equals(activity.frequencyType)) {
+                    cal.add(Calendar.MONTH, i - 1);
+                } else if ("Half Yearly".equals(activity.frequencyType)) {
+                    cal.add(Calendar.MONTH, (i - 1) * 6);
+                } else {
+                    cal.add(Calendar.DATE, (i - 1) * 7);
+                }
+
+                int cY = cal.get(Calendar.YEAR);
+                int cM = cal.get(Calendar.MONTH);
+
+                if (cY == dispY && cM == dispM) {
+                    isCurrent = true;
+                } else if (cY < dispY || (cY == dispY && cM < dispM)) {
+                    isPast = true;
+                }
+
+                dateLabel = "(" + sdfDialogOutput.format(cal.getTime()) + ") ";
+            } catch (Exception ignored) {}
+
+            if (isCurrent || isPast) {
+                highestPassedOrCurrentStep = i;
+            }
+
             double expectedAmt = activity.getSpecificCachedMemberInstallmentAmount(activity.chitId, member, i);
             String compositeKey = activity.chitId.trim() + "_" + member.trim() + "_" + i;
             double paidAmt = activity.globalPaymentsCache.containsKey(compositeKey) ? activity.globalPaymentsCache.get(compositeKey) : 0.0;
@@ -152,43 +234,24 @@ public class DialogEngine {
 
             if (remainingAmt > 0) {
                 openInstallmentNumbers.add(i);
+                openRemainingAmounts.add(remainingAmt);
 
-                String dateLabel = "";
-                boolean isCurrent = false;
-                
-                try {
-                    Date startDate = sdfInput.parse(activity.firstInstallmentDateStr);
-                    Calendar cal = Calendar.getInstance();
-                    cal.setTime(startDate);
-                    if ("Monthly".equals(activity.frequencyType)) {
-                        cal.add(Calendar.MONTH, i - 1);
-                    } else if ("Half Yearly".equals(activity.frequencyType)) {
-                        cal.add(Calendar.MONTH, (i - 1) * 6);
-                    } else {
-                        cal.add(Calendar.DATE, (i - 1) * 7);
-                    }
-                    
-                    int cY = cal.get(Calendar.YEAR);
-                    int tY = todayCal.get(Calendar.YEAR);
-                    int cM = cal.get(Calendar.MONTH);
-                    int tM = todayCal.get(Calendar.MONTH);
-                    
-                    if ("Weekly".equals(activity.frequencyType)) {
-                        int cW = cal.get(Calendar.WEEK_OF_YEAR);
-                        int tW = todayCal.get(Calendar.WEEK_OF_YEAR);
-                        if (cW == tW && cY == tY) { isCurrent = true; }
-                    } else {
-                        if (cY == tY && cM == tM) { isCurrent = true; }
-                    }
-                    
-                    dateLabel = "( " + sdfDialogOutput.format(cal.getTime()) + ") ";
-                } catch (Exception ignored) {}
+                boolean isFuture = (!isCurrent && !isPast);
+                int futureOffset = isFuture ? (i - highestPassedOrCurrentStep) : 0;
+                boolean isPlannedAdvance = (isFuture && futureOffset >= 1 && futureOffset <= plannedAdvCount);
 
-                String rawRowStr = dateLabel + "Inst. " + i + " - ₹" + String.format(Locale.getDefault(), "%,.1f", remainingAmt) + " Due";
-                
+                String tag = isPast ? " [Past]" : (isCurrent ? " [Current]" : (isPlannedAdvance ? " [Adv]" : " [Future]"));
+                String rawRowStr = dateLabel + "Inst. " + i + " - ₹" + String.format(Locale.getDefault(), "%,.1f", remainingAmt) + tag;
+
                 android.text.SpannableString spRow = new android.text.SpannableString(rawRowStr);
-                if (isCurrent) {
+                if (isPast) {
+                    spRow.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#DC2626")), 0, rawRowStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    spRow.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, rawRowStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else if (isCurrent) {
                     spRow.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#15803D")), 0, rawRowStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    spRow.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, rawRowStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else if (isPlannedAdvance) {
+                    spRow.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#4338CA")), 0, rawRowStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     spRow.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, rawRowStr.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
                 filteredOptionsList.add(spRow);
@@ -202,28 +265,54 @@ public class DialogEngine {
 
         final CharSequence[] optionsArray = filteredOptionsList.toArray(new CharSequence[0]);
         final boolean[] localCheckedTracker = new boolean[optionsArray.length];
+        final AlertDialog[] dialogRef = new AlertDialog[1];
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity);
         builder.setTitle("Select Pending Installments");
-        builder.setMultiChoiceItems(optionsArray, localCheckedTracker, (dialog, which, isChecked) -> localCheckedTracker[which] = isChecked);
+        builder.setMultiChoiceItems(optionsArray, localCheckedTracker, (dialog, which, isChecked) -> {
+            localCheckedTracker[which] = isChecked;
+            int count = 0;
+            double runningSum = 0.0;
+            for (int k = 0; k < localCheckedTracker.length; k++) {
+                if (localCheckedTracker[k]) {
+                    count++;
+                    runningSum += openRemainingAmounts.get(k);
+                }
+            }
+            if (dialogRef[0] != null) {
+                if (count > 0) {
+                    dialogRef[0].setTitle("Selected: " + count + "  |  ₹" + String.format(Locale.getDefault(), "%,.1f", runningSum));
+                } else {
+                    dialogRef[0].setTitle("Select Pending Installments");
+                }
+            }
+        });
         builder.setPositiveButton("OK", (dialog, which) -> {
             activity.selectedInstallmentsList.clear();
             StringBuilder sb = new StringBuilder();
+            double selectedTotal = 0.0;
             for (int i = 0; i < localCheckedTracker.length; i++) {
                 if (localCheckedTracker[i]) {
                     int realNum = openInstallmentNumbers.get(i);
                     activity.selectedInstallmentsList.add(realNum);
+                    selectedTotal += openRemainingAmounts.get(i);
                     if (sb.length() > 0) sb.append(", ");
                     sb.append(realNum);
                 }
             }
-            activity.btnSelectInstallments.setText(activity.selectedInstallmentsList.isEmpty() ? "Tap to Select Installments" : "Selected Inst: " + sb.toString());
+            activity.btnSelectInstallments.setText(
+                activity.selectedInstallmentsList.isEmpty()
+                    ? "Tap to Select Installments"
+                    : "Selected Inst: " + sb.toString() + "  (₹" + String.format(Locale.getDefault(), "%,.1f", selectedTotal) + ")"
+            );
         });
         builder.setNegativeButton("Cancel", null);
         AlertDialog dialog = builder.create();
+        dialogRef[0] = dialog;
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawableResource(R.drawable.dialog_rounded_window_bg);
     }
+
 
     public void showLogAdvanceDialog() {
         if (activity.chitId == null) {
