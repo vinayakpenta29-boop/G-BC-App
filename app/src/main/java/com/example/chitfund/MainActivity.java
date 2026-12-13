@@ -95,6 +95,29 @@ public class MainActivity extends AppCompatActivity {
     public ArrayList<Integer> selectedInstallmentsList = new ArrayList<>();
     
     public ArrayList<LedgerComponents.CloudChitItem> globalChitsList = new ArrayList<>();
+
+    private static class DashboardChitSummary {
+        String id;
+        String name;
+        double currentPending;
+        double previousPending;
+        double advancePending;
+        double totalPayable;
+        int advanceCount;
+
+        DashboardChitSummary(String id, String name, double cur, double prev, double adv, double tot, int advCount) {
+            this.id = id;
+            this.name = name;
+            this.currentPending = cur;
+            this.previousPending = prev;
+            this.advancePending = adv;
+            this.totalPayable = tot;
+            this.advanceCount = advCount;
+        }
+    }
+
+    private ArrayList<DashboardChitSummary> dashboardChitSummaries = new ArrayList<>();
+    
     public ArrayList<String> globalMembersList = new ArrayList<>();
 
     public DialogEngine dialogEngine;
@@ -405,7 +428,7 @@ public class MainActivity extends AppCompatActivity {
         boolean isUpcomingHalfYearly = false;
         int upcomingStepNumber = 0;
 
-                double calcTotalPlanAmount = 0.0;
+        double calcTotalPlanAmount = 0.0;
         double calcTotalPaidAmount = 0.0;
         int calcPaidInstCount = 0;
         ArrayList<Double> dynamicPlanBreakdown = new ArrayList<>();
@@ -692,6 +715,7 @@ public class MainActivity extends AppCompatActivity {
         private void calculateGlobalMonthlyDuesEngine() {
         tlGlobalSummaryTable.removeAllViews();
         llRemindersContainer.removeAllViews();
+        dashboardChitSummaries.clear();
         if (globalChitsList.isEmpty()) return;
 
         java.util.Collections.sort(globalChitsList, (c1, c2) -> {
@@ -929,6 +953,17 @@ public class MainActivity extends AppCompatActivity {
             int effectiveAdvCount = Math.min(savedAdvCount, remainingFutureSteps);
             double totalChitPayable = currentMonthChitPending + previousArrearsChitPending + advanceChitPending;
 
+            dashboardChitSummaries.add(new DashboardChitSummary(
+                id,
+                item.name,
+                currentMonthChitPending,
+                previousArrearsChitPending,
+                advanceChitPending,
+                totalChitPayable,
+                effectiveAdvCount
+            ));
+            
+
             aggregateCurrentPending += currentMonthChitPending;
             aggregatePreviousPending += previousArrearsChitPending;
             aggregateAdvancePending += advanceChitPending;
@@ -1018,6 +1053,15 @@ public class MainActivity extends AppCompatActivity {
                 tvName.setTextColor(Color.parseColor("#15803D"));
             }
             tvName.setOnClickListener(v -> generateAndShowSummary(id));
+
+            final String longPressChitId = id;
+            View.OnLongClickListener multiSelectTrigger = v -> {
+                showMultiSelectChitTotalDialog(longPressChitId);
+                return true;
+            };
+            tvName.setOnLongClickListener(multiSelectTrigger);
+            row.setOnLongClickListener(multiSelectTrigger);
+
             row.addView(tvName);
 
             // Col 2: Current Month & Advance Installments
@@ -1200,6 +1244,279 @@ public class MainActivity extends AppCompatActivity {
 
         tlGlobalSummaryTable.addView(footerRow);
     }
+
+        public void showMultiSelectChitTotalDialog(String initialSelectedChitId) {
+        if (dashboardChitSummaries.isEmpty()) {
+            Toast.makeText(this, "No active Chit Funds for this month.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        float density = getResources().getDisplayMetrics().density;
+        String monthTitle = new SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(dashboardDisplayCalendar.getTime());
+
+        LinearLayout rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setPadding((int)(20 * density), (int)(20 * density), (int)(20 * density), (int)(8 * density));
+
+        // 1. HEADER ROW (Title + Select All / Clear Pill)
+        LinearLayout topHeaderRow = new LinearLayout(this);
+        topHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        topHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams topHeaderLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        topHeaderLp.setMargins(0, 0, 0, (int)(12 * density));
+        topHeaderRow.setLayoutParams(topHeaderLp);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvDialogTitle = new TextView(this);
+        tvDialogTitle.setText("Quick Total Calculator");
+        tvDialogTitle.setTextSize(18f);
+        tvDialogTitle.setTypeface(null, Typeface.BOLD);
+        tvDialogTitle.setTextColor(Color.parseColor("#0F172A"));
+        titleCol.addView(tvDialogTitle);
+
+        TextView tvDialogSub = new TextView(this);
+        tvDialogSub.setText(monthTitle + "  •  Includes Active Advances");
+        tvDialogSub.setTextSize(12f);
+        tvDialogSub.setTextColor(Color.parseColor("#64748B"));
+        titleCol.addView(tvDialogSub);
+
+        TextView btnToggleAll = new TextView(this);
+        btnToggleAll.setText("Select All");
+        btnToggleAll.setTextSize(12f);
+        btnToggleAll.setTypeface(null, Typeface.BOLD);
+        btnToggleAll.setTextColor(Color.parseColor("#0F172A"));
+        btnToggleAll.setPadding((int)(12 * density), (int)(6 * density), (int)(12 * density), (int)(6 * density));
+        android.graphics.drawable.GradientDrawable toggleBg = new android.graphics.drawable.GradientDrawable();
+        toggleBg.setColor(Color.parseColor("#E2E8F0"));
+        toggleBg.setCornerRadius(16 * density);
+        btnToggleAll.setBackground(toggleBg);
+
+        topHeaderRow.addView(titleCol);
+        topHeaderRow.addView(btnToggleAll);
+        rootLayout.addView(topHeaderRow);
+
+        // 2. PINNED LIVE TOTAL SUMMARY CARD
+        LinearLayout totalBanner = new LinearLayout(this);
+        totalBanner.setOrientation(LinearLayout.VERTICAL);
+        totalBanner.setPadding((int)(16 * density), (int)(14 * density), (int)(16 * density), (int)(14 * density));
+        android.graphics.drawable.GradientDrawable bannerBg = new android.graphics.drawable.GradientDrawable();
+        bannerBg.setColor(Color.parseColor("#0F172A"));
+        bannerBg.setCornerRadius(18 * density);
+        totalBanner.setBackground(bannerBg);
+        LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bannerLp.setMargins(0, 0, 0, (int)(14 * density));
+        totalBanner.setLayoutParams(bannerLp);
+
+        TextView tvSelectedCount = new TextView(this);
+        tvSelectedCount.setTextSize(12f);
+        tvSelectedCount.setTextColor(Color.parseColor("#94A3B8"));
+        tvSelectedCount.setTypeface(null, Typeface.BOLD);
+        totalBanner.addView(tvSelectedCount);
+
+        TextView tvGrandTotal = new TextView(this);
+        tvGrandTotal.setTextSize(26f);
+        tvGrandTotal.setTextColor(Color.WHITE);
+        tvGrandTotal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvGrandTotal.setPadding(0, (int)(4 * density), 0, (int)(6 * density));
+        totalBanner.addView(tvGrandTotal);
+
+        TextView tvBreakdown = new TextView(this);
+        tvBreakdown.setTextSize(11.5f);
+        tvBreakdown.setTextColor(Color.parseColor("#CBD5E1"));
+        tvBreakdown.setTypeface(Typeface.MONOSPACE);
+        totalBanner.addView(tvBreakdown);
+
+        rootLayout.addView(totalBanner);
+
+        // 3. SCROLLABLE MULTI-SELECT CHIT CARDS LIST
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        int scrollHeight = dashboardChitSummaries.size() > 5
+                ? (int)(360 * density)
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        scrollView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, scrollHeight));
+
+        LinearLayout listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        scrollView.addView(listContainer);
+        rootLayout.addView(scrollView);
+
+        final int count = dashboardChitSummaries.size();
+        final boolean[] checkedStates = new boolean[count];
+        final android.widget.CheckBox[] checkBoxes = new android.widget.CheckBox[count];
+        final LinearLayout[] cardViews = new LinearLayout[count];
+
+        // Pre-select the chit fund that the user long-pressed
+        for (int i = 0; i < count; i++) {
+            if (dashboardChitSummaries.get(i).id.equals(initialSelectedChitId)) {
+                checkedStates[i] = true;
+            }
+        }
+
+        final Runnable updateLiveTotals = () -> {
+            int selectedCount = 0;
+            double sumCur = 0.0;
+            double sumPrev = 0.0;
+            double sumAdv = 0.0;
+
+            for (int i = 0; i < count; i++) {
+                DashboardChitSummary item = dashboardChitSummaries.get(i);
+                if (checkedStates[i]) {
+                    selectedCount++;
+                    sumCur += item.currentPending;
+                    sumPrev += item.previousPending;
+                    sumAdv += item.advancePending;
+                }
+
+                if (checkBoxes[i] != null) {
+                    checkBoxes[i].setChecked(checkedStates[i]);
+                }
+
+                if (cardViews[i] != null) {
+                    android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+                    cardBg.setCornerRadius(16 * density);
+                    if (checkedStates[i]) {
+                        cardBg.setColor(Color.parseColor("#EEF2FF"));
+                        cardBg.setStroke((int)(2 * density), Color.parseColor("#4338CA"));
+                    } else {
+                        cardBg.setColor(Color.parseColor("#F8FAFC"));
+                        cardBg.setStroke((int)(1 * density), Color.parseColor("#CBD5E1"));
+                    }
+                    cardViews[i].setBackground(cardBg);
+                }
+            }
+
+            double grandTotal = sumCur + sumPrev + sumAdv;
+            tvSelectedCount.setText(selectedCount + " of " + count + " Chit Fund(s) Selected");
+            tvGrandTotal.setText("₹" + String.format(Locale.getDefault(), "%,.1f", grandTotal));
+
+            StringBuilder br = new StringBuilder();
+            br.append("Cur: ₹").append(String.format(Locale.getDefault(), "%,.1f", sumCur));
+            if (sumPrev > 0) {
+                br.append("  |  Prev: ₹").append(String.format(Locale.getDefault(), "%,.1f", sumPrev));
+            }
+            if (sumAdv > 0) {
+                br.append("  |  Adv: ₹").append(String.format(Locale.getDefault(), "%,.1f", sumAdv));
+            }
+            tvBreakdown.setText(br.toString());
+
+            btnToggleAll.setText(selectedCount == count ? "Clear All" : "Select All");
+        };
+
+        // Build each selectable chit card
+        for (int i = 0; i < count; i++) {
+            final int idx = i;
+            DashboardChitSummary item = dashboardChitSummaries.get(i);
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding((int)(12 * density), (int)(12 * density), (int)(14 * density), (int)(12 * density));
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.setMargins(0, 0, 0, (int)(10 * density));
+            card.setLayoutParams(cardLp);
+
+            android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            cb.setChecked(checkedStates[i]);
+            cb.setClickable(false);
+            cb.setFocusable(false);
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#4338CA")));
+            card.addView(cb);
+
+            LinearLayout infoCol = new LinearLayout(this);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            infoLp.setMargins((int)(6 * density), 0, (int)(8 * density), 0);
+            infoCol.setLayoutParams(infoLp);
+
+            TextView tvChitName = new TextView(this);
+            tvChitName.setText(item.name);
+            tvChitName.setTextSize(14f);
+            tvChitName.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tvChitName.setTextColor(Color.parseColor("#0F172A"));
+            infoCol.addView(tvChitName);
+
+            // Sub-label showing breakdown + active advance tag
+            StringBuilder subText = new StringBuilder();
+            if (item.totalPayable <= 0) {
+                subText.append("Paid ✅");
+            } else {
+                subText.append("Cur: ₹").append(String.format(Locale.getDefault(), "%,.0f", item.currentPending));
+                if (item.previousPending > 0) {
+                    subText.append(" • Prev: ₹").append(String.format(Locale.getDefault(), "%,.0f", item.previousPending));
+                }
+                if (item.advanceCount > 0) {
+                    subText.append(" • +").append(item.advanceCount).append(" Adv: ₹")
+                           .append(String.format(Locale.getDefault(), "%,.0f", item.advancePending));
+                }
+            }
+
+            TextView tvSub = new TextView(this);
+            tvSub.setText(subText.toString());
+            tvSub.setTextSize(11f);
+            if (item.totalPayable <= 0) {
+                tvSub.setTextColor(Color.parseColor("#15803D"));
+                tvSub.setTypeface(null, Typeface.BOLD);
+            } else if (item.advanceCount > 0) {
+                tvSub.setTextColor(Color.parseColor("#4338CA"));
+                tvSub.setTypeface(null, Typeface.BOLD);
+            } else if (item.previousPending > 0) {
+                tvSub.setTextColor(Color.parseColor("#DC2626"));
+            } else {
+                tvSub.setTextColor(Color.parseColor("#64748B"));
+            }
+            infoCol.addView(tvSub);
+            card.addView(infoCol);
+
+            TextView tvAmt = new TextView(this);
+            tvAmt.setText("₹" + String.format(Locale.getDefault(), "%,.1f", item.totalPayable));
+            tvAmt.setTextSize(14f);
+            tvAmt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tvAmt.setTextColor(item.totalPayable > 0 ? Color.parseColor("#0F172A") : Color.parseColor("#15803D"));
+            card.addView(tvAmt);
+
+            card.setOnClickListener(v -> {
+                checkedStates[idx] = !checkedStates[idx];
+                updateLiveTotals.run();
+            });
+
+            checkBoxes[i] = cb;
+            cardViews[i] = card;
+            listContainer.addView(card);
+        }
+
+        btnToggleAll.setOnClickListener(v -> {
+            boolean allSelected = true;
+            for (boolean b : checkedStates) {
+                if (!b) { allSelected = false; break; }
+            }
+            for (int i = 0; i < count; i++) {
+                checkedStates[i] = !allSelected;
+            }
+            updateLiveTotals.run();
+        });
+
+        // Paint initial totals & highlight styles
+        updateLiveTotals.run();
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this);
+        builder.setView(rootLayout);
+        builder.setPositiveButton("Close", null);
+
+        AlertDialog dialog = builder.create();
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(R.drawable.dialog_rounded_window_bg);
+        }
+    }
+
 
 
     public double getSpecificCachedMemberInstallmentAmount(String targetChitId, String memberName, int installmentNum) {
