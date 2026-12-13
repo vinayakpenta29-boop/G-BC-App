@@ -71,7 +71,14 @@ public class PremiumUI {
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
-    public static void showPremiumChitSummaryDialog(Context context, CharSequence name, String startDate, String freq, int maxInst, String activeInstStr, ArrayList<String> members, double curDues, double pastDues, double grossDues, double totalAdvances, ArrayList<Double> planBreakdown, ArrayList<Integer> pendingSteps, double totalPlanAmount, double totalPaid, double balanceAmount, ArrayList<String> advanceLogs, int paidInstCount, int remainingInstCount, ArrayList<Integer> activeSteps) {
+    public static void showPremiumChitSummaryDialog(
+        Context context, CharSequence name, String startDate, String freq, int maxInst, String activeInstStr,
+        ArrayList<String> members, double curDues, double pastDues, double grossDues, double totalAdvances,
+        ArrayList<Double> planBreakdown, ArrayList<Integer> pendingSteps, double totalPlanAmount, double totalPaid,
+        double balanceAmount, ArrayList<String> advanceLogs, int paidInstCount, int remainingInstCount,
+        ArrayList<Integer> activeSteps, ArrayList<Integer> paidSteps, ArrayList<Integer> partialSteps,
+        int currentWeekStep, ArrayList<String> stepDates) {
+        ) {
         ScrollView scrollView = new ScrollView(context);
         scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         
@@ -354,42 +361,182 @@ public class PremiumUI {
         planLayout.setBackground(infoBg);
         planLayout.setLayoutParams(cardParams);
 
-        if(planBreakdown == null || planBreakdown.isEmpty()){
+                if (planBreakdown == null || planBreakdown.isEmpty()) {
             TextView empty = new TextView(context);
             empty.setText("No plan chart available.");
             empty.setTextColor(Color.parseColor("#94A3B8"));
             planLayout.addView(empty);
         } else {
-            for(int i=0; i<planBreakdown.size(); i++){
+            for (int i = 0; i < planBreakdown.size(); i++) {
                 int currentStepNum = i + 1;
-                LinearLayout rRow = new LinearLayout(context);
-                rRow.setOrientation(LinearLayout.HORIZONTAL);
-                rRow.setPadding(0, 10, 0, 10);
-                
-                TextView step = new TextView(context);
-                step.setText("Step #" + currentStepNum);
-                step.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                
-                TextView amt = new TextView(context);
-                amt.setText("₹" + String.format(Locale.getDefault(), "%,.1f", planBreakdown.get(i)));
-                
-                if (activeSteps != null && activeSteps.contains(currentStepNum)) {
-                    step.setTextColor(Color.parseColor("#15803D"));
-                    step.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-                    amt.setTextColor(Color.parseColor("#15803D"));
-                    amt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                boolean isPaid = (paidSteps != null && paidSteps.contains(currentStepNum));
+                boolean isPartial = (partialSteps != null && partialSteps.contains(currentStepNum));
+                boolean isCurrentMonth = (activeSteps != null && activeSteps.contains(currentStepNum));
+                boolean isCurrentWeekCard = (currentStepNum == currentWeekStep);
+                String dueDateStr = (stepDates != null && i < stepDates.size()) ? stepDates.get(i) : "";
+
+                if (isCurrentWeekCard) {
+                    // STANDOUT CARD FOR THE CURRENT WEEK / CURRENT DUE STEP
+                    LinearLayout weekCard = new LinearLayout(context);
+                    weekCard.setOrientation(LinearLayout.HORIZONTAL);
+                    weekCard.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    weekCard.setPadding(32, 26, 32, 26);
+
+                    android.graphics.drawable.GradientDrawable weekCardBg = new android.graphics.drawable.GradientDrawable();
+                    weekCardBg.setColor(isPaid ? Color.parseColor("#ECFDF5") : Color.parseColor("#FFFFFF"));
+                    weekCardBg.setCornerRadius(24f);
+                    weekCardBg.setStroke(4, Color.parseColor("#10B981"));
+                    weekCard.setBackground(weekCardBg);
+                    weekCard.setElevation(8f);
+
+                    LinearLayout.LayoutParams weekCardParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    weekCardParams.setMargins(0, 14, 0, 14);
+                    weekCard.setLayoutParams(weekCardParams);
+
+                    // Left side: Pill tag + Due Date + Step Number
+                    LinearLayout leftCol = new LinearLayout(context);
+                    leftCol.setOrientation(LinearLayout.VERTICAL);
+                    leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    LinearLayout tagRow = new LinearLayout(context);
+                    tagRow.setOrientation(LinearLayout.HORIZONTAL);
+                    tagRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+                    TextView tvWeekTag = new TextView(context);
+                    tvWeekTag.setText("Weekly".equals(freq) ? "THIS WEEK" : "CURRENT DUE");
+                    tvWeekTag.setTextSize(10f);
+                    tvWeekTag.setTypeface(null, Typeface.BOLD);
+                    tvWeekTag.setTextColor(Color.WHITE);
+                    tvWeekTag.setPadding(16, 4, 16, 4);
+                    android.graphics.drawable.GradientDrawable tagBg = new android.graphics.drawable.GradientDrawable();
+                    tagBg.setColor(Color.parseColor("#10B981"));
+                    tagBg.setCornerRadius(14f);
+                    tvWeekTag.setBackground(tagBg);
+                    tagRow.addView(tvWeekTag);
+
+                    if (!dueDateStr.isEmpty()) {
+                        TextView tvDate = new TextView(context);
+                        tvDate.setText("  " + dueDateStr);
+                        tvDate.setTextSize(11f);
+                        tvDate.setTextColor(Color.parseColor("#047857"));
+                        tvDate.setTypeface(null, Typeface.BOLD);
+                        tagRow.addView(tvDate);
+                    }
+                    leftCol.addView(tagRow);
+
+                    TextView tvCardStep = new TextView(context);
+                    tvCardStep.setText("Step #" + currentStepNum);
+                    tvCardStep.setTextSize(16f);
+                    tvCardStep.setTextColor(Color.parseColor("#065F46"));
+                    tvCardStep.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                    tvCardStep.setPadding(0, 8, 0, 0);
+                    leftCol.addView(tvCardStep);
+
+                    // Right side: Amount + Status Badge
+                    LinearLayout rightCol = new LinearLayout(context);
+                    rightCol.setOrientation(LinearLayout.VERTICAL);
+                    rightCol.setGravity(android.view.Gravity.END);
+
+                    TextView tvCardAmt = new TextView(context);
+                    tvCardAmt.setText("₹" + String.format(Locale.getDefault(), "%,.1f", planBreakdown.get(i)));
+                    tvCardAmt.setTextSize(16f);
+                    tvCardAmt.setTextColor(Color.parseColor("#065F46"));
+                    tvCardAmt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                    rightCol.addView(tvCardAmt);
+
+                    TextView tvCardStatus = new TextView(context);
+                    tvCardStatus.setTextSize(11f);
+                    tvCardStatus.setTypeface(null, Typeface.BOLD);
+                    tvCardStatus.setPadding(16, 4, 16, 4);
+                    LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    statusLp.setMargins(0, 8, 0, 0);
+                    tvCardStatus.setLayoutParams(statusLp);
+
+                    if (isPaid) {
+                        tvCardStatus.setText("Paid ✅");
+                        tvCardStatus.setTextColor(Color.parseColor("#047857"));
+                        tvCardStatus.setBackgroundResource(R.drawable.badge_paid_bg);
+                    } else if (isPartial) {
+                        tvCardStatus.setText("Part ⏳");
+                        tvCardStatus.setTextColor(Color.parseColor("#B45309"));
+                        android.graphics.drawable.GradientDrawable partBg = new android.graphics.drawable.GradientDrawable();
+                        partBg.setColor(Color.parseColor("#FEF3C7"));
+                        partBg.setCornerRadius(16f);
+                        tvCardStatus.setBackground(partBg);
+                    } else {
+                        tvCardStatus.setText("Due Now");
+                        tvCardStatus.setTextColor(Color.parseColor("#B45309"));
+                        android.graphics.drawable.GradientDrawable dueBg = new android.graphics.drawable.GradientDrawable();
+                        dueBg.setColor(Color.parseColor("#FEF3C7"));
+                        dueBg.setCornerRadius(16f);
+                        tvCardStatus.setBackground(dueBg);
+                    }
+                    rightCol.addView(tvCardStatus);
+
+                    weekCard.addView(leftCol);
+                    weekCard.addView(rightCol);
+                    planLayout.addView(weekCard);
                 } else {
-                    step.setTextColor(Color.parseColor("#64748B"));
-                    step.setTextSize(14);
-                    amt.setTextColor(Color.parseColor("#0F172A"));
-                    amt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                    // STANDARD ROW (Keeps other current-month weeks in green bold text + Paid badge)
+                    LinearLayout rRow = new LinearLayout(context);
+                    rRow.setOrientation(LinearLayout.HORIZONTAL);
+                    rRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    rRow.setPadding(0, 12, 0, 12);
+
+                    TextView step = new TextView(context);
+                    step.setText("Step #" + currentStepNum);
+                    step.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    TextView amt = new TextView(context);
+                    amt.setText("₹" + String.format(Locale.getDefault(), "%,.1f", planBreakdown.get(i)));
+
+                    if (isCurrentMonth) {
+                        step.setTextColor(Color.parseColor("#15803D"));
+                        step.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                        amt.setTextColor(Color.parseColor("#15803D"));
+                        amt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                    } else {
+                        step.setTextColor(Color.parseColor("#64748B"));
+                        step.setTextSize(14f);
+                        amt.setTextColor(Color.parseColor("#0F172A"));
+                        amt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                    }
+
+                    rRow.addView(step);
+
+                    if (isPaid || isPartial) {
+                        TextView tvBadge = new TextView(context);
+                        tvBadge.setTextSize(11f);
+                        tvBadge.setTypeface(null, Typeface.BOLD);
+                        tvBadge.setPadding(16, 4, 16, 4);
+                        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        badgeLp.setMargins(0, 0, 20, 0);
+                        tvBadge.setLayoutParams(badgeLp);
+
+                        if (isPaid) {
+                            tvBadge.setText("Paid ✅");
+                            tvBadge.setTextColor(Color.parseColor("#047857"));
+                            tvBadge.setBackgroundResource(R.drawable.badge_paid_bg);
+                        } else {
+                            tvBadge.setText("Part ⏳");
+                            tvBadge.setTextColor(Color.parseColor("#B45309"));
+                            android.graphics.drawable.GradientDrawable partBg = new android.graphics.drawable.GradientDrawable();
+                            partBg.setColor(Color.parseColor("#FEF3C7"));
+                            partBg.setCornerRadius(16f);
+                            tvBadge.setBackground(partBg);
+                        }
+                        rRow.addView(tvBadge);
+                    }
+
+                    rRow.addView(amt);
+                    planLayout.addView(rRow);
                 }
-                
-                rRow.addView(step);
-                rRow.addView(amt);
-                planLayout.addView(rRow);
             }
         }
+            
         mainLayout.addView(planLayout);
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
