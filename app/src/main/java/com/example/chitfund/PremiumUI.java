@@ -3,6 +3,7 @@ package com.example.chitfund;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -32,9 +33,9 @@ public class PremiumUI {
 
             borderPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             borderPaint.setStyle(android.graphics.Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(6f); 
+            borderPaint.setStrokeWidth(6f);
             borderPaint.setColor(strokeColor);
-            borderPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND); 
+            borderPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
         }
 
         public void setAnimationProgress(float progress) {
@@ -48,19 +49,19 @@ public class PremiumUI {
             float inset = borderPaint.getStrokeWidth() / 2f;
             android.graphics.RectF rectF = new android.graphics.RectF(bounds);
             rectF.inset(inset, inset);
-            
+
             canvas.drawRoundRect(rectF, cornerRadius, cornerRadius, fillPaint);
             borderPath.reset();
             borderPath.addRoundRect(rectF, cornerRadius, cornerRadius, android.graphics.Path.Direction.CW);
 
             android.graphics.PathMeasure pathMeasure = new android.graphics.PathMeasure(borderPath, false);
             float totalPerimeterLength = pathMeasure.getLength();
-            float sinePulseFactor = (float) Math.sin(animationProgress * Math.PI * 2.0); 
+            float sinePulseFactor = (float) Math.sin(animationProgress * Math.PI * 2.0);
             float visibleSnakeBodySize = totalPerimeterLength * (0.15f + (0.10f * sinePulseFactor));
             float infiniteGapRemainder = totalPerimeterLength - visibleSnakeBodySize;
 
             borderPaint.setPathEffect(new android.graphics.DashPathEffect(
-                new float[]{visibleSnakeBodySize, infiniteGapRemainder}, 
+                new float[]{visibleSnakeBodySize, infiniteGapRemainder},
                 animationProgress * totalPerimeterLength
             ));
             canvas.drawPath(borderPath, borderPaint);
@@ -72,16 +73,34 @@ public class PremiumUI {
     }
 
     public static void showPremiumChitSummaryDialog(
-        Context context, CharSequence name, String startDate, String freq, int maxInst, String activeInstStr,
-        ArrayList<String> members, double curDues, double pastDues, double grossDues, double totalAdvances,
-        ArrayList<Double> planBreakdown, ArrayList<Integer> pendingSteps, double totalPlanAmount, double totalPaid,
-        double balanceAmount, ArrayList<String> advanceLogs, int paidInstCount, int remainingInstCount,
-        ArrayList<Integer> activeSteps, ArrayList<Integer> paidSteps, ArrayList<Integer> partialSteps,
-        int currentWeekStep, ArrayList<String> stepDates) {
-        ) {
+            Context context,
+            CharSequence name,
+            String startDate,
+            String freq,
+            int maxInst,
+            String activeInstStr,
+            ArrayList<String> members,
+            double curDues,
+            double pastDues,
+            double grossDues,
+            double totalAdvances,
+            ArrayList<Double> planBreakdown,
+            ArrayList<Integer> pendingSteps,
+            double totalPlanAmount,
+            double totalPaid,
+            double balanceAmount,
+            ArrayList<String> advanceLogs,
+            int paidInstCount,
+            int remainingInstCount,
+            ArrayList<Integer> activeSteps,
+            ArrayList<Integer> paidSteps,
+            ArrayList<Integer> partialSteps,
+            int currentWeekStep,
+            ArrayList<String> stepDates) {
+
         ScrollView scrollView = new ScrollView(context);
         scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        
+
         LinearLayout mainLayout = new LinearLayout(context);
         mainLayout.setOrientation(LinearLayout.VERTICAL);
         mainLayout.setPadding(60, 60, 60, 60);
@@ -109,26 +128,26 @@ public class PremiumUI {
         pendingCard.setOrientation(LinearLayout.VERTICAL);
         pendingCard.setPadding(50, 40, 50, 40);
         android.graphics.drawable.GradientDrawable pendBg = new android.graphics.drawable.GradientDrawable();
-        pendBg.setColor(Color.parseColor("#EFF6FF")); 
+        pendBg.setColor(Color.parseColor("#EFF6FF"));
         pendBg.setCornerRadius(cornerRadius);
         pendingCard.setBackground(pendBg);
         pendingCard.setLayoutParams(cardParams);
-        
+
         TextView tvPendLbl = new TextView(context);
         tvPendLbl.setText("Total Pending Dues");
         tvPendLbl.setTextColor(Color.parseColor("#1D4ED8"));
         tvPendLbl.setTextSize(13);
         tvPendLbl.setTypeface(null, Typeface.BOLD);
-        
+
         TextView tvPendVal = new TextView(context);
         tvPendVal.setText("₹" + String.format(Locale.getDefault(), "%,.1f", grossDues));
         tvPendVal.setTextColor(Color.parseColor("#1E3A8A"));
         tvPendVal.setTextSize(26);
         tvPendVal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        
+
         pendingCard.addView(tvPendLbl);
         pendingCard.addView(tvPendVal);
-        
+
         TextView tvPendSteps = new TextView(context);
         String pStepsStr = pendingSteps.isEmpty() ? "None" : pendingSteps.toString().replace("[", "").replace("]", "");
         tvPendSteps.setText("Pending Installments: " + pStepsStr);
@@ -148,10 +167,10 @@ public class PremiumUI {
         curCard.setOrientation(LinearLayout.VERTICAL);
         curCard.setPadding(40, 40, 40, 40);
         android.graphics.drawable.GradientDrawable curBg = new android.graphics.drawable.GradientDrawable();
-        curBg.setColor(Color.parseColor("#F1F5F9")); 
+        curBg.setColor(Color.parseColor("#F1F5F9"));
         curBg.setCornerRadius(cornerRadius);
         curCard.setBackground(curBg);
-        
+
         TextView tvCurLbl = new TextView(context);
         tvCurLbl.setText("Active Dues");
         tvCurLbl.setTextColor(Color.parseColor("#475569"));
@@ -163,7 +182,7 @@ public class PremiumUI {
         tvCurVal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         curCard.addView(tvCurLbl);
         curCard.addView(tvCurVal);
-        
+
         LinearLayout.LayoutParams halfLeft = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         halfLeft.setMargins(0, 0, 15, 0);
         curCard.setLayoutParams(halfLeft);
@@ -173,7 +192,7 @@ public class PremiumUI {
         pastCard.setOrientation(LinearLayout.VERTICAL);
         pastCard.setPadding(40, 40, 40, 40);
         android.graphics.drawable.GradientDrawable pastBg = new android.graphics.drawable.GradientDrawable();
-        pastBg.setColor(Color.parseColor("#FFF7ED")); 
+        pastBg.setColor(Color.parseColor("#FFF7ED"));
         pastBg.setCornerRadius(cornerRadius);
         pastCard.setBackground(pastBg);
 
@@ -188,7 +207,7 @@ public class PremiumUI {
         tvPastVal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         pastCard.addView(tvPastLbl);
         pastCard.addView(tvPastVal);
-        
+
         LinearLayout.LayoutParams halfRight = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         halfRight.setMargins(15, 0, 0, 0);
         pastCard.setLayoutParams(halfRight);
@@ -200,11 +219,11 @@ public class PremiumUI {
         finSumCard.setOrientation(LinearLayout.VERTICAL);
         finSumCard.setPadding(50, 40, 50, 40);
         android.graphics.drawable.GradientDrawable finSumBg = new android.graphics.drawable.GradientDrawable();
-        finSumBg.setColor(Color.parseColor("#F0FDF4")); 
+        finSumBg.setColor(Color.parseColor("#F0FDF4"));
         finSumBg.setCornerRadius(cornerRadius);
         finSumCard.setBackground(finSumBg);
         finSumCard.setLayoutParams(cardParams);
-        
+
         String[] finLabels = {"Total Plan Amount", "Total Amount Paid", "Balance to be Paid", "Paid Installments", "Remaining Installments"};
         String[] finValues = {
             "₹" + String.format(Locale.getDefault(), "%,.1f", totalPlanAmount),
@@ -215,23 +234,23 @@ public class PremiumUI {
         };
         String[] finColors = {"#0F172A", "#15803D", "#B91C1C", "#15803D", "#B91C1C"};
 
-        for(int i=0; i<5; i++){
+        for (int i = 0; i < 5; i++) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(0, 10, 0, 10);
-            
+
             TextView lbl = new TextView(context);
             lbl.setText(finLabels[i]);
             lbl.setTextColor(Color.parseColor("#475569"));
             lbl.setTextSize(14);
             lbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            
+
             TextView val = new TextView(context);
             val.setText(finValues[i]);
             val.setTextColor(Color.parseColor(finColors[i]));
             val.setTextSize(15);
             val.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            
+
             row.addView(lbl);
             row.addView(val);
             finSumCard.addView(row);
@@ -242,25 +261,25 @@ public class PremiumUI {
         advCard.setOrientation(LinearLayout.VERTICAL);
         advCard.setPadding(50, 40, 50, 40);
         android.graphics.drawable.GradientDrawable advBg = new android.graphics.drawable.GradientDrawable();
-        advBg.setColor(Color.parseColor("#FEF2F2")); 
+        advBg.setColor(Color.parseColor("#FEF2F2"));
         advBg.setCornerRadius(cornerRadius);
         advCard.setBackground(advBg);
-        
+
         TextView tvAdvLbl = new TextView(context);
         tvAdvLbl.setText("Total Advanced Payouts");
         tvAdvLbl.setTextColor(Color.parseColor("#991B1B"));
         tvAdvLbl.setTextSize(13);
         tvAdvLbl.setTypeface(null, Typeface.BOLD);
-        
+
         TextView tvAdvVal = new TextView(context);
         tvAdvVal.setText("₹" + String.format(Locale.getDefault(), "%,.1f", totalAdvances));
         tvAdvVal.setTextColor(Color.parseColor("#DC2626"));
         tvAdvVal.setTextSize(26);
         tvAdvVal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        
+
         advCard.addView(tvAdvLbl);
         advCard.addView(tvAdvVal);
-        
+
         if (!advanceLogs.isEmpty()) {
             View divider = new View(context);
             divider.setBackgroundColor(Color.parseColor("#FECACA"));
@@ -268,8 +287,8 @@ public class PremiumUI {
             divParams.setMargins(0, 20, 0, 20);
             divider.setLayoutParams(divParams);
             advCard.addView(divider);
-            
-            for(String log : advanceLogs) {
+
+            for (String log : advanceLogs) {
                 TextView tvLog = new TextView(context);
                 tvLog.setText("• " + log);
                 tvLog.setTextColor(Color.parseColor("#991B1B"));
@@ -293,23 +312,23 @@ public class PremiumUI {
         String statusLabel = activeInstStr.contains(",") ? "Steps " + activeInstStr : "Step " + activeInstStr;
         String[] infoLabels = {"Start Date", "Frequency", "Milestones", "Current Status"};
         String[] infoValues = {startDate, freq, maxInst + " Steps", statusLabel};
-        for(int i=0; i<4; i++){
+        for (int i = 0; i < 4; i++) {
             LinearLayout infoRow = new LinearLayout(context);
             infoRow.setOrientation(LinearLayout.HORIZONTAL);
             infoRow.setPadding(0, 10, 0, 10);
-            
+
             TextView lbl = new TextView(context);
             lbl.setText(infoLabels[i]);
             lbl.setTextColor(Color.parseColor("#64748B"));
             lbl.setTextSize(14);
             lbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            
+
             TextView val = new TextView(context);
             val.setText(infoValues[i]);
             val.setTextColor(Color.parseColor("#0F172A"));
             val.setTextSize(14);
             val.setTypeface(null, Typeface.BOLD);
-            
+
             infoRow.addView(lbl);
             infoRow.addView(val);
             infoLayout.addView(infoRow);
@@ -327,16 +346,16 @@ public class PremiumUI {
         LinearLayout memLayout = new LinearLayout(context);
         memLayout.setOrientation(LinearLayout.VERTICAL);
         memLayout.setPadding(50, 30, 50, 30);
-        memLayout.setBackground(infoBg); 
+        memLayout.setBackground(infoBg);
         memLayout.setLayoutParams(cardParams);
 
-        if(members.isEmpty()){
+        if (members.isEmpty()) {
             TextView empty = new TextView(context);
             empty.setText("No members added yet.");
             empty.setTextColor(Color.parseColor("#94A3B8"));
             memLayout.addView(empty);
         } else {
-            for(int i=0; i<members.size(); i++){
+            for (int i = 0; i < members.size(); i++) {
                 TextView m = new TextView(context);
                 m.setText("• " + members.get(i));
                 m.setTextColor(Color.parseColor("#1E293B"));
@@ -361,7 +380,7 @@ public class PremiumUI {
         planLayout.setBackground(infoBg);
         planLayout.setLayoutParams(cardParams);
 
-                if (planBreakdown == null || planBreakdown.isEmpty()) {
+        if (planBreakdown == null || planBreakdown.isEmpty()) {
             TextView empty = new TextView(context);
             empty.setText("No plan chart available.");
             empty.setTextColor(Color.parseColor("#94A3B8"));
@@ -376,10 +395,9 @@ public class PremiumUI {
                 String dueDateStr = (stepDates != null && i < stepDates.size()) ? stepDates.get(i) : "";
 
                 if (isCurrentWeekCard) {
-                    // STANDOUT CARD FOR THE CURRENT WEEK / CURRENT DUE STEP
                     LinearLayout weekCard = new LinearLayout(context);
                     weekCard.setOrientation(LinearLayout.HORIZONTAL);
-                    weekCard.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    weekCard.setGravity(Gravity.CENTER_VERTICAL);
                     weekCard.setPadding(32, 26, 32, 26);
 
                     android.graphics.drawable.GradientDrawable weekCardBg = new android.graphics.drawable.GradientDrawable();
@@ -394,14 +412,13 @@ public class PremiumUI {
                     weekCardParams.setMargins(0, 14, 0, 14);
                     weekCard.setLayoutParams(weekCardParams);
 
-                    // Left side: Pill tag + Due Date + Step Number
                     LinearLayout leftCol = new LinearLayout(context);
                     leftCol.setOrientation(LinearLayout.VERTICAL);
                     leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                     LinearLayout tagRow = new LinearLayout(context);
                     tagRow.setOrientation(LinearLayout.HORIZONTAL);
-                    tagRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    tagRow.setGravity(Gravity.CENTER_VERTICAL);
 
                     TextView tvWeekTag = new TextView(context);
                     tvWeekTag.setText("Weekly".equals(freq) ? "THIS WEEK" : "CURRENT DUE");
@@ -433,10 +450,9 @@ public class PremiumUI {
                     tvCardStep.setPadding(0, 8, 0, 0);
                     leftCol.addView(tvCardStep);
 
-                    // Right side: Amount + Status Badge
                     LinearLayout rightCol = new LinearLayout(context);
                     rightCol.setOrientation(LinearLayout.VERTICAL);
-                    rightCol.setGravity(android.view.Gravity.END);
+                    rightCol.setGravity(Gravity.END);
 
                     TextView tvCardAmt = new TextView(context);
                     tvCardAmt.setText("₹" + String.format(Locale.getDefault(), "%,.1f", planBreakdown.get(i)));
@@ -479,10 +495,9 @@ public class PremiumUI {
                     weekCard.addView(rightCol);
                     planLayout.addView(weekCard);
                 } else {
-                    // STANDARD ROW (Keeps other current-month weeks in green bold text + Paid badge)
                     LinearLayout rRow = new LinearLayout(context);
                     rRow.setOrientation(LinearLayout.HORIZONTAL);
-                    rRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    rRow.setGravity(Gravity.CENTER_VERTICAL);
                     rRow.setPadding(0, 12, 0, 12);
 
                     TextView step = new TextView(context);
@@ -536,7 +551,6 @@ public class PremiumUI {
                 }
             }
         }
-            
         mainLayout.addView(planLayout);
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
@@ -544,7 +558,7 @@ public class PremiumUI {
         builder.setPositiveButton("Dismiss Dashboard", null);
         AlertDialog dialog = builder.create();
         dialog.show();
-        
+
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawableResource(R.drawable.dialog_rounded_window_bg);
     }
 }
