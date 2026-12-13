@@ -405,21 +405,26 @@ public class MainActivity extends AppCompatActivity {
         boolean isUpcomingHalfYearly = false;
         int upcomingStepNumber = 0;
 
-        double calcTotalPlanAmount = 0.0;
+                double calcTotalPlanAmount = 0.0;
         double calcTotalPaidAmount = 0.0;
-        int calcPaidInstCount = 0; 
+        int calcPaidInstCount = 0;
         ArrayList<Double> dynamicPlanBreakdown = new ArrayList<>();
         ArrayList<Integer> pendingStepsList = new ArrayList<>();
-        
+        ArrayList<Integer> paidStepsList = new ArrayList<>();
+        ArrayList<Integer> partialStepsList = new ArrayList<>();
+        ArrayList<String> stepDatesList = new ArrayList<>();
+
         ArrayList<Integer> weeklyStepsThisMonth = new ArrayList<>();
-        ArrayList<Integer> activeStepsList = new ArrayList<>(); 
+        ArrayList<Integer> activeStepsList = new ArrayList<>();
+        int currentWeekStep = -1;
 
         Calendar todayCal = Calendar.getInstance();
+        SimpleDateFormat sdfOut = new SimpleDateFormat("d MMM yyyy", Locale.getDefault());
 
         try {
             Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(startStr);
             Calendar cal = Calendar.getInstance();
-            
+
             for (int step = 1; step <= maxInst; step++) {
                 int idx = step - 1;
                 cal.setTime(d);
@@ -430,6 +435,7 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     cal.add(Calendar.DATE, idx * 7);
                 }
+                stepDatesList.add(sdfOut.format(cal.getTime()));
 
                 boolean isPast = false;
                 boolean isCurrent = false;
@@ -453,35 +459,56 @@ public class MainActivity extends AppCompatActivity {
                     upcomingStepNumber = step;
                 }
 
+                // Identify the exact current week step (or current month step for non-weekly plans)
+                if ("Weekly".equals(freq)) {
+                    int cW = cal.get(Calendar.WEEK_OF_YEAR);
+                    int tW = todayCal.get(Calendar.WEEK_OF_YEAR);
+                    long diffDays = Math.abs(cal.getTimeInMillis() - todayCal.getTimeInMillis()) / (24L * 60 * 60 * 1000);
+                    if (cW == tW && diffDays <= 7) {
+                        currentWeekStep = step;
+                    }
+                } else if (isCurrent) {
+                    currentWeekStep = step;
+                }
+
                 if (isCurrent || isPast) highestPassedOrCurrentStep = step;
                 if (isCurrent) activeStepsList.add(step);
 
                 double stepExpectedTotal = 0.0;
+                double stepPaidTotal = 0.0;
                 boolean stepIsPending = false;
 
                 for (String mName : members) {
                     double stepAmt = getSpecificCachedMemberInstallmentAmount(targetChitId, mName, step);
                     stepExpectedTotal += stepAmt;
 
-                    String payKey = targetChitId + "_" + mName + "_" + step;
+                    String payKey = targetChitId.trim() + "_" + mName.trim() + "_" + step;
                     double paidAmt = globalPaymentsCache.containsKey(payKey) ? globalPaymentsCache.get(payKey) : 0.0;
-                    
+                    stepPaidTotal += paidAmt;
+
                     if (paidAmt < stepAmt) {
                         double pendingForThisStep = stepAmt - paidAmt;
                         if (isCurrent || isPast) stepIsPending = true;
                         if (isCurrent) currentMonthChitPending += pendingForThisStep;
                         else if (isPast) previousArrearsChitPending += pendingForThisStep;
-                    } 
-                    
+                    }
+
                     calcTotalPaidAmount += paidAmt;
-                    if (paidAmt >= stepAmt && stepAmt > 0) calcPaidInstCount++; 
+                    if (paidAmt >= stepAmt && stepAmt > 0) calcPaidInstCount++;
                 }
-                
+
                 dynamicPlanBreakdown.add(stepExpectedTotal);
                 calcTotalPlanAmount += stepExpectedTotal;
                 if (stepIsPending) pendingStepsList.add(step);
+
+                if (!members.isEmpty() && stepExpectedTotal > 0 && stepPaidTotal >= stepExpectedTotal) {
+                    paidStepsList.add(step);
+                } else if (stepPaidTotal > 0) {
+                    partialStepsList.add(step);
+                }
             }
         } catch (Exception ignored) {}
+
 
         double totalChitOutstanding = currentMonthChitPending + previousArrearsChitPending;
         android.text.SpannableStringBuilder instSpannable = new android.text.SpannableStringBuilder();
@@ -518,12 +545,14 @@ public class MainActivity extends AppCompatActivity {
         
         CharSequence finalDisplayName = getChitNameWithYear(name, startStr, freq, maxInst);
         
-        PremiumUI.showPremiumChitSummaryDialog(this, 
-            finalDisplayName, startStr, freq, maxInst, instSpannable.toString(), 
-            members, currentMonthChitPending, previousArrearsChitPending, totalChitOutstanding, totalAdvancesTaken, 
-            dynamicPlanBreakdown, pendingStepsList, calcTotalPlanAmount, calcTotalPaidAmount, 
-            (calcTotalPlanAmount - calcTotalPaidAmount), advanceLogsList, calcPaidInstCount, targetRemainingInstCount, activeStepsList
+        PremiumUI.showPremiumChitSummaryDialog(this,
+            finalDisplayName, startStr, freq, maxInst, instSpannable.toString(),
+            members, currentMonthChitPending, previousArrearsChitPending, totalChitOutstanding, totalAdvancesTaken,
+            dynamicPlanBreakdown, pendingStepsList, calcTotalPlanAmount, calcTotalPaidAmount,
+            (calcTotalPlanAmount - calcTotalPaidAmount), advanceLogsList, calcPaidInstCount, targetRemainingInstCount,
+            activeStepsList, paidStepsList, partialStepsList, currentWeekStep, stepDatesList
         );
+
     }
 
     public void triggerSafeUIRefresh() {
